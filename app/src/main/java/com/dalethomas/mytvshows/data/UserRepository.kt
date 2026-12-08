@@ -13,6 +13,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import java.io.File
 
 /** The last episode watched. */
@@ -62,6 +64,9 @@ class UserRepository private constructor(context: Context) {
     }
 
     private val userFile = File(context.filesDir, "user.json")
+    /** The synced list from versions before 1.1; converted once by [migrateLegacyList]. */
+    private val legacyFeedFile = File(context.filesDir, "shows.json")
+    private val legacyDoneFile = File(context.filesDir, "shows-before-1.1.json")
     private val episodesFile = File(context.filesDir, "episodes.json")
     private val mutex = Mutex()
     private val episodeSerializer = MapSerializer(Long.serializer(), EpisodeCacheEntry.serializer())
@@ -77,6 +82,7 @@ class UserRepository private constructor(context: Context) {
     suspend fun load() = withContext(Dispatchers.IO) {
         runCatching { if (userFile.exists()) _data.value = FeedParser.json.decodeFromString(UserData.serializer(), userFile.readText()) }
             .onFailure { Log.w(TAG, "user.json unreadable", it) }
+        migrateLegacyList()
         runCatching {
             if (episodesFile.exists()) setEpisodeCache(FeedParser.json.decodeFromString(episodeSerializer, episodesFile.readText()))
         }.onFailure { Log.w(TAG, "episodes.json unreadable", it) }
@@ -129,6 +135,27 @@ class UserRepository private constructor(context: Context) {
     private fun setEpisodeCache(map: Map<Long, EpisodeCacheEntry>) {
         episodeCache.value = map
         _episodes.update { map.mapValues { it.value.episodes } }
+    }
+
+    /**
+     * Updating from a version before 1.1: its shows lived in a synced feed. Turns them into the
+     * list saved on the TV, keeping statuses and watched markers, then sets the feed file aside
+     * (kept, renamed) so this runs only once.
+     */
+    private fun migrateLegacyList() {
+        if (_data.value.added.isNotEmpty() || !legacyFeedFile.exists()) return
+        runCatching {
+            val feed = FeedParser.parse(legacyFeedFile.readText())
+            val old = if (userFile.exists()) FeedParser.json.parseToJsonElement(userFile.readText()).jsonObject else JsonObject(emptyMap())
+            val migrated = LegacyList.migrate(feed, LegacyList.oldStatuses(old), _data.value.watched, System.currentTimeMillis())
+            if (migrated.added.isEmpty()) return
+            // Keep the old user.json too, in case anything needs checking later.
+            if (userFile.exists()) userFile.copyTo(File(userFile.parentFile, "user-before-1.1.json"), overwrite = true)
+            writeAtomic(userFile, FeedParser.json.encodeToString(UserData.serializer(), migrated))
+            _data.value = migrated
+            legacyFeedFile.renameTo(legacyDoneFile)
+            Log.i(TAG, "Moved ${migrated.added.size} shows from the old synced list")
+        }.onFailure { Log.w(TAG, "Couldn't move the old synced list", it) }
     }
 
     private fun writeAtomic(file: File, text: String) {

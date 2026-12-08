@@ -49,7 +49,10 @@ import com.dalethomas.mytvshows.data.TvMaze
 import com.dalethomas.mytvshows.data.TvMazeApi
 import com.dalethomas.mytvshows.domain.Service
 import com.dalethomas.mytvshows.domain.Services
+import com.dalethomas.mytvshows.domain.WatchSource
+import com.dalethomas.mytvshows.domain.appsFromSources
 import com.dalethomas.mytvshows.domain.autoPickApp
+import com.dalethomas.mytvshows.domain.autoPickFromSources
 import com.dalethomas.mytvshows.domain.whichAppQuestion
 import kotlinx.coroutines.launch
 
@@ -63,6 +66,7 @@ fun AddShowScreen(
     installed: List<Service>,
     onAdd: (TvMazeApi.MazeShow, Service) -> Unit,
     onBack: () -> Unit,
+    whereToWatch: suspend (TvMazeApi.MazeShow) -> List<WatchSource> = { emptyList() },
 ) {
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
@@ -70,6 +74,8 @@ fun AddShowScreen(
     var results by remember { mutableStateOf<List<TvMazeApi.MazeShow>>(emptyList()) }
     var status by remember { mutableStateOf<String?>(null) }
     var picked by remember { mutableStateOf<TvMazeApi.MazeShow?>(null) }
+    // Installed apps Watchmode says carry the picked show; listed first in the picker.
+    var streamingApps by remember { mutableStateOf<List<Service>>(emptyList()) }
     var fieldFocused by remember { mutableStateOf(false) }
     val fieldFocus = remember { FocusRequester() }
     val pickFocus = remember { FocusRequester() }
@@ -134,11 +140,12 @@ fun AddShowScreen(
 
         val chosen = picked
         if (chosen != null) {
-            val guessed = Services.forPlatform(chosen.channel.orEmpty()).filter { it in installed }
+            val guessed = (streamingApps + Services.forPlatform(chosen.channel.orEmpty()).filter { it in installed }).distinct()
             AppPicker(
                 show = chosen.asPreviewShow(),
                 meta = listOfNotNull(chosen.year, chosen.channel, chosen.status).joinToString(" · "),
-                question = whichAppQuestion(chosen.channel, installed),
+                question = if (streamingApps.size > 1) "It's on more than one of your apps. Which one do you use?"
+                    else whichAppQuestion(chosen.channel, installed),
                 apps = guessed + (installed - guessed.toSet()),
                 firstFocus = pickFocus,
                 onPick = { onAdd(chosen, it) },
@@ -156,8 +163,17 @@ fun AddShowScreen(
                             .then(if (i == 0) Modifier.focusRequester(resultsFocus) else Modifier),
                     ) {
                         if (!already) {
-                            val auto = autoPickApp(r.channel, installed)
-                            if (auto != null) onAdd(r, auto) else picked = r
+                            status = "Checking where it streams..."
+                            scope.launch {
+                                val sources = whereToWatch(r)
+                                status = null
+                                val auto = autoPickFromSources(sources, installed) ?: autoPickApp(r.channel, installed)
+                                    .takeIf { appsFromSources(sources, installed).isEmpty() }
+                                if (auto != null) onAdd(r, auto) else {
+                                    streamingApps = appsFromSources(sources, installed)
+                                    picked = r
+                                }
+                            }
                         }
                     }
                 }

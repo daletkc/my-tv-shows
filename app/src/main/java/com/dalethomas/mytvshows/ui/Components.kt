@@ -3,6 +3,8 @@ package com.dalethomas.mytvshows.ui
 import android.app.SearchManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -261,6 +263,22 @@ fun PosterTile(
 @OptIn(ExperimentalComposeUiApi::class)
 fun Modifier.endOfRow(isLast: Boolean): Modifier =
     if (isLast) focusProperties { right = FocusRequester.Cancel } else this
+
+/** Opens a show in an app. MainScreen provides it: it looks up the show's page first, then calls [openShow]. */
+val LocalOpenShow = staticCompositionLocalOf<(Show, Service?) -> Unit> { { _, _ -> } }
+
+/**
+ * Opens the show's page in the app when there is a web address for it; otherwise the app's
+ * home screen; otherwise Google TV search for the title.
+ */
+fun openShow(context: Context, url: String?, packageName: String?, title: String) {
+    if (url != null && packageName != null) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { context.startActivity(intent) }.isSuccess) return
+    }
+    if (packageName != null && runCatching { launchApp(context, packageName) }.getOrDefault(false)) return
+    searchGoogleTv(context, title)
+}
 
 /** Launches an installed app's TV launcher activity. Returns false if it is not installed. */
 fun launchApp(context: Context, packageName: String): Boolean {

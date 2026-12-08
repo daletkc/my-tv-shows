@@ -4,9 +4,12 @@ A Google TV app for keeping track of the shows your household watches:
 
 - Add shows with the remote (search by title, pick where you watch it).
 - See what's new this week, what's coming soon, and how many episodes you haven't watched yet.
-- Jump straight into the right streaming app. It works with the apps already on your TV, including ones it has never heard of.
+- Jump straight to the show in the right streaming app. It works with the apps already on your TV, including ones it has never heard of.
+- **Shows Picked for You** and **Movies Picked for You**: family-friendly picks based on how you rate the shows on your list. Rate a pick (Want to watch, Not for us, or Seen it: Loved, Liked, Meh) and the next batch learns from it. New picks come twice a day, or when you press Refresh.
 
-Your list is saved on your TV. No account or server needed. Show data comes from [TVMaze](https://www.tvmaze.com) (CC BY-SA).
+Your list is saved on your TV. No account or server needed. Show data comes from [TVMaze](https://www.tvmaze.com) (CC BY-SA). Movie and show info for the picks comes from [TMDB](https://www.themoviedb.org); streaming availability from JustWatch via TMDB; links to each show's page from [Watchmode](https://www.watchmode.com). This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+The picks need free API keys (TMDB and Watchmode) and, optionally, an Anthropic key for Claude to choose among them. Without keys the app works as before, just without picks. See CLAUDE.md for setup.
 
 [![Watch the 30-second demo on YouTube](docs/demo-thumbnail.jpg)](https://youtu.be/6nxI7r83TMA)
 

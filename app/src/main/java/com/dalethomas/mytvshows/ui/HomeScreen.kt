@@ -34,6 +34,7 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import kotlinx.coroutines.delay
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -52,6 +53,8 @@ import coil.compose.AsyncImage
 import com.dalethomas.mytvshows.data.Episode
 import com.dalethomas.mytvshows.data.Show
 import com.dalethomas.mytvshows.data.WatchMark
+import com.dalethomas.mytvshows.domain.Pick
+import com.dalethomas.mytvshows.domain.PickType
 import com.dalethomas.mytvshows.domain.RowKind
 import com.dalethomas.mytvshows.domain.Service
 import com.dalethomas.mytvshows.domain.ShowRow
@@ -126,6 +129,8 @@ fun HomeScreen(
     watched: Map<String, WatchMark>,
     footer: String,
     firstFocus: FocusRequester,
+    picks: PickRows,
+    heroPick: Pick?,
     onHero: (Show) -> Unit,
     onSetWatched: (Show, WatchMark) -> Unit,
     onAdd: () -> Unit,
@@ -145,9 +150,19 @@ fun HomeScreen(
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = offset - titleSpace
         }
     }
+    // One focus handle per pick poster, so Back from a pick's page lands on its poster again.
+    val pickFocus = remember { mutableMapOf<String, FocusRequester>() }
+    LaunchedEffect(picks.focusSignal) {
+        if (picks.focusSignal == 0) return@LaunchedEffect
+        delay(50)
+        val done = picks.focusKey?.let { k -> pickFocus[k]?.let { f -> runCatching { f.requestFocus() }.isSuccess } } ?: false
+        if (!done) picks.onFocusMissed()
+    }
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().height(262.dp).padding(start = 48.dp, top = 28.dp)) {
-            if (hero != null) {
+            if (heroPick != null) {
+                PickHero(pick = heroPick, rating = picks.ratingOf(heroPick), app = picks.appFor(heroPick))
+            } else if (hero != null) {
                 Hero(
                     show = hero,
                     episodes = hero.tvmaze?.id?.let { episodes[it] },
@@ -211,9 +226,15 @@ fun HomeScreen(
                         }
                     }
                 }
-                if (index == 0 && installed.isNotEmpty()) item(key = "apps") { AppsRail(installed, context, rowSpec) }
+                if (index == 0) {
+                    if (installed.isNotEmpty()) item(key = "apps") { AppsRail(installed, context, rowSpec) }
+                    pickRails(picks, rowSpec, pickFocus)
+                }
             }
-            if (rows.isEmpty() && installed.isNotEmpty()) item(key = "apps") { AppsRail(installed, context, rowSpec) }
+            if (rows.isEmpty()) {
+                if (installed.isNotEmpty()) item(key = "apps") { AppsRail(installed, context, rowSpec) }
+                pickRails(picks, rowSpec, pickFocus)
+            }
             item(key = "footer") { Text(footer, color = Palette.Muted, fontSize = 9.sp) }
         }
         }
@@ -230,6 +251,30 @@ private fun Rail(title: String, sub: String?, rowSpec: BringIntoViewSpec, conten
         }
         CompositionLocalProvider(LocalBringIntoViewSpec provides rowSpec) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(13.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp), content = content)
+        }
+    }
+}
+
+/** "Shows Picked for You" and "Movies Picked for You"; a row with no picks is left out. */
+private fun androidx.compose.foundation.lazy.LazyListScope.pickRails(picks: PickRows, rowSpec: BringIntoViewSpec, pickFocus: MutableMap<String, FocusRequester>) {
+    listOf(Triple(PickType.SHOW, picks.shows, "Shows"), Triple(PickType.MOVIE, picks.movies, "Movies")).forEach { (type, list, word) ->
+        if (list.isEmpty()) return@forEach
+        item(key = "picks-${type.name}") {
+            val noun = if (type == PickType.SHOW) (if (list.size == 1) "show" else "shows") else (if (list.size == 1) "movie" else "movies")
+            val sub = if (picks.refreshing) "Finding new picks..." else "${list.size} $noun for you · new picks when you press Refresh"
+            Rail("$word Picked for You", sub, rowSpec) {
+                itemsIndexed(list, key = { _, p -> p.key }) { i, p ->
+                    val rating = picks.ratingOf(p)
+                    val focus = remember(p.key) { pickFocus.getOrPut(p.key) { FocusRequester() } }
+                    PickPoster(
+                        pick = p,
+                        caption = pickCaption(p, rating, picks.appFor(p)),
+                        highlighted = p.isWanted(rating),
+                        modifier = Modifier.endOfRow(i == list.lastIndex).focusRequester(focus),
+                        onFocus = { picks.onFocus(p) },
+                    ) { picks.onOpen(p) }
+                }
+            }
         }
     }
 }
@@ -269,6 +314,7 @@ private fun Hero(
 ) {
     val context = LocalContext.current
     val openWith = Services.forShow(show, installed).firstOrNull()
+    val openShowAction = LocalOpenShow.current
     val air = show.nextAirInstant()
     val upcoming = air != null && !air.isBefore(now)
     // Only offer a specific episode once the household has marked its place.
@@ -349,7 +395,7 @@ private fun Hero(
                 else -> "Find on Google TV"
             }
             Pill(primaryLabel, selected = true, large = true, modifier = Modifier.focusRequester(firstFocus), onClick = {
-                if (openWith != null) launchApp(context, openWith.packageName) else searchGoogleTv(context, show.title)
+                openShowAction(show, openWith)
             })
             Pill("Details", large = true, onClick = onDetails)
             next?.toMark()?.let { m -> Pill("Mark E${m.number} watched", large = true, onClick = { onSetWatched(m) }) }

@@ -31,6 +31,7 @@ object TvMazeApi {
         val network: Named? = null,
         val webChannel: Named? = null,
         val image: Image? = null,
+        val externals: Externals? = null,
     ) {
         val year: String? get() = premiered?.take(4)
         val channel: String? get() = webChannel?.name ?: network?.name
@@ -39,6 +40,9 @@ object TvMazeApi {
 
     @Serializable
     data class Named(val name: String? = null)
+
+    @Serializable
+    data class Externals(val imdb: String? = null)
 
     @Serializable
     data class Image(val medium: String? = null, val original: String? = null)
@@ -60,6 +64,16 @@ object TvMazeApi {
         return get(url.toString()) { FeedParser.json.decodeFromString(ListSerializer(SearchHit.serializer()), it) }
             .map { it.show }
     }
+
+    /** One show, with its IMDb id in `externals`. */
+    suspend fun show(tvmazeId: Long): MazeShow =
+        get("$BASE/shows/$tvmazeId") { FeedParser.json.decodeFromString(MazeShow.serializer(), it) }
+
+    /** The TVMaze show for an IMDb id, or null when TVMaze doesn't have it. */
+    suspend fun lookupByImdb(imdb: String): MazeShow? = runCatching {
+        val url = "$BASE/lookup/shows".toHttpUrl().newBuilder().addQueryParameter("imdb", imdb).build()
+        get(url.toString()) { FeedParser.json.decodeFromString(MazeShow.serializer(), it) }
+    }.getOrNull()
 
     suspend fun episodes(tvmazeId: Long): List<Episode> =
         get("$BASE/shows/$tvmazeId/episodes") {

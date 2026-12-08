@@ -13,14 +13,17 @@ Kotlin + Compose for TV, single module (`app/`), package `com.dalethomas.mytvsho
 - Tabs: **Home**, **By service**, **Coming up** (next 7 days as artwork cards, day names only, no clock times), **+ Add** (search TVMaze, pick the service).
 - Streaming apps: the app scans the TV's installed apps (`data/InstalledApps.kt`). An app stays hidden (no "Your apps" tile, no "By service" column) until a show on the list is watched there. Adding a show: if TVMaze's network matches exactly one installed app, it's used automatically; otherwise the user picks from the apps on the TV (any app, not only the 12 recognized ones). Details has "Watch on · Change app".
 - On each show: mark the last episode watched (gives "N new episodes" and a "Ready to watch" row) and set a status: Watching, To watch, Waiting for new season, Loved, Liked, Meh (`domain/Statuses.kt`). Marking an episode of a To watch show sets Watching.
-- Rows: Ready to watch, Start something new (To watch), New this week, Coming soon, All caught up, Finished.
+- Rows: Ready to watch, Your apps, Shows Picked for You, Movies Picked for You, Start something new (To watch), New this week, Coming soon, All caught up, Finished.
+- Opening a show: the main button opens the show's own page in its app (Watchmode web link, sent to that app), falling back to the app's home screen, then Google TV search.
+- Picks: TMDB finds candidates (recommendations of rated titles + popular titles in liked genres, on any service the app knows), filters them by age (G/PG/TV-PG and below always; PG-13/TV-14 only when Claude judges them fine for a mature 11-year-old; never R/TV-MA/unrated), and ranks them by taste. Claude (Haiku) chooses up to 8 of each and writes the reason line; the rules fill in when Claude can't run. A new batch is made when the current one is over 12 hours old, or on Refresh. Movies never go on the list; "Want to watch" on a show adds it as To watch.
 
 ## Rules
 
 - **Ask the user before installing on their TV** or changing any TV setting.
 - **Uninstalling the app erases the list.** Updating with `adb install -r` keeps it.
 - Debug builds are signed with this computer's debug key. Installing a build from a *different* computer over the top fails with a signature error; the only way past that is uninstalling, which erases the list. Build and install from the same computer each time.
-- Never commit `local.properties` (machine-specific, gitignored).
+- Never commit `local.properties` (machine-specific, gitignored). It holds the API keys.
+- The APK has the API keys built in. Never share or upload it.
 - UI text: plain words, no em dashes.
 
 ## First-time setup (do these in order, check each before moving on)
@@ -35,6 +38,13 @@ Kotlin + Compose for TV, single module (`app/`), package `com.dalethomas.mytvsho
    sdk.dir=C:/Users/<you>/AppData/Local/Android/Sdk
    ```
    macOS default: `sdk.dir=/Users/<you>/Library/Android/sdk`
+
+   For the picks and show links, add the keys (all optional; a missing key turns that part off):
+   ```
+   tmdb.key=...        # themoviedb.org > Settings > API (free)
+   watchmode.key=...   # api.watchmode.com (free plan, 2,500 calls a month)
+   anthropic.key=...   # console.anthropic.com; Claude picks among the candidates
+   ```
 4. **Build and test:**
    ```bash
    ./gradlew :app:testDebugUnitTest
@@ -69,11 +79,19 @@ Kotlin + Compose for TV, single module (`app/`), package `com.dalethomas.mytvsho
 - `data/TvMazeApi.kt`: search and episode lists.
 - `data/BackdropRepository.kt`: backdrop image URL per show (TVMaze `/shows/{id}/images`), looked up once and cached in `files/backdrops.json`.
 - `domain/Rows.kt`, `Progress.kt`, `Seasons.kt`, `Week.kt`, `Services.kt`: row grouping, unwatched counts, season progress, the Coming up list, the the 12 recognized streaming apps (brand colors, TVMaze network matching; others still work as plain name tiles). Add an app to `Services.all` only to give it brand colors or automatic matching.
-- `ui/`: Compose screens.
+- `data/ApiKeys.kt`: keys from `local.properties` via `BuildConfig`.
+- `data/WatchmodeApi.kt`, `data/LinkRepository.kt`: where a title streams and its page link per app (cached 30 days in `files/links.json`).
+- `domain/Providers.kt`: matching provider names ("Netflix basic with Ads", "Max") to apps; auto-picking the app when a show is added.
+- `data/TmdbApi.kt`: picks candidates, details, US ratings and providers.
+- `domain/Picks.kt`: pick models, taste scores, age rules, ranking, rules fallback. `domain/ClaudeAnswer.kt`: checking Claude's answer.
+- `data/ClaudePicker.kt`: the Claude call (Anthropic Java SDK, `claude-haiku-5-5`, structured output).
+- `data/PicksRepository.kt`: batches, ratings, `files/picks.json`.
+- `ui/`: Compose screens. `ui/PickScreens.kt`: pick hero, Seen it panel, pick posters.
 
 ## Troubleshooting
 
 - "Unable to delete directory" during a build: `./gradlew --stop`, delete `app/build`, rebuild.
 - `INSTALL_FAILED_UPDATE_INCOMPATIBLE`: signature mismatch (see Rules). Uninstalling fixes it but erases the list.
 - No app under "Your apps": apps appear only once a show on the list uses them.
+- No pick rows: check the keys in `local.properties`, rebuild, then `adb logcat -s PicksRepository ClaudePicker`.
 - An app is missing from the picker: it must have a TV home-screen entry (LEANBACK_LAUNCHER). Utilities are hidden by `NOT_STREAMING` in `data/InstalledApps.kt`.

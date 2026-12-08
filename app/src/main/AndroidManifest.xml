@@ -12,6 +12,11 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
         </intent>
+        <!-- Opening a show's page in its streaming app from the page's web address. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
         <!-- Fallback for devices without TV apps (the emulator). -->
         <intent>
             <action android:name="android.intent.action.MAIN" />

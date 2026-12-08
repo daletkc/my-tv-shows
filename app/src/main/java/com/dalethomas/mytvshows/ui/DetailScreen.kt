@@ -78,6 +78,7 @@ fun DetailScreen(
 ) {
     val context = LocalContext.current
     val openWith = Services.forShow(show, installed)
+    val openShowAction = LocalOpenShow.current
     val focus = remember { FocusRequester() }
     LaunchedEffect(show.id) { runCatching { focus.requestFocus() } }
 
@@ -103,7 +104,7 @@ fun DetailScreen(
 
                 Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     openWith.forEachIndexed { i, service ->
-                        Pill("Open ${service.name}", onClick = { launchApp(context, service.packageName) }, selected = i == 0, large = true,
+                        Pill("Open ${service.name}", onClick = { openShowAction(show, service) }, selected = i == 0, large = true,
                             modifier = if (i == 0) Modifier.focusRequester(focus) else Modifier)
                     }
                     Pill("Find on Google TV", onClick = { searchGoogleTv(context, show.title) }, selected = openWith.isEmpty(), large = true,
